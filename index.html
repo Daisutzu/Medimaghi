@@ -636,7 +636,7 @@ let ascoltando=false;
 function ascolta(){
   if(ascoltando) return; ascoltando=true;
   db.collection('medimaghi').onSnapshot(s=>{medimaghi=s.docs.map(d=>d.data());render();});
-  db.collection('turni').onSnapshot(s=>{turni=s.docs.map(d=>({_id:d.id,...d.data()}));render();});
+  db.collection('turni').onSnapshot(s=>{turni=s.docs.map(d=>({_id:d.id,...d.data()}));chiudiScaduti();render();});
   db.collection('baule_movimenti').onSnapshot(s=>{baule=s.docs.map(d=>({_id:d.id,...d.data()}));renderBaule();if($('dlg').open)dettaglio($('dlg').dataset.id);});
   db.collection('cartelle').onSnapshot(s=>{cartelle=s.docs.map(d=>({_id:d.id,...d.data()}));renderCartelle();});
 }
@@ -656,6 +656,30 @@ $('orb').addEventListener('click',async()=>{
 const durata = ms => {const m=Math.max(0,Math.round(ms/60000));return Math.floor(m/60)+' h '+String(m%60).padStart(2,'0')+' min';};
 const ora = ms => new Date(ms).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});
 const giorno = ms => new Date(ms).toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+// Chiusura automatica dei turni: alle 4:30 (ora di Roma) chi è ancora in servizio viene messo fuori servizio.
+// Il sito non ha un server: il turno viene chiuso con ora di fine esattamente 4:30 appena qualcuno apre il sito
+// (o subito, se è già aperto), quindi le ore registrate non dipendono da quando avviene il controllo.
+function ultimoReset(adesso){
+  const parti=d=>{const o={};new Intl.DateTimeFormat('en-US',{timeZone:'Europe/Rome',hourCycle:'h23',year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',second:'numeric'}).formatToParts(d).forEach(p=>{if(p.type!=='literal')o[p.type]=+p.value});return o;};
+  const scarto=d=>{const o=parti(d);return Date.UTC(o.year,o.month-1,o.day,o.hour,o.minute,o.second)-Math.floor(d.getTime()/1000)*1000;};
+  const alle430=(y,m,g)=>{let t=Date.UTC(y,m-1,g,4,30);t-=scarto(new Date(t));t=Date.UTC(y,m-1,g,4,30)-scarto(new Date(t));return t;};
+  const o=parti(new Date(adesso));
+  let c=alle430(o.year,o.month,o.day);
+  if(c>adesso) c=alle430(o.year,o.month,o.day-1);
+  return c;
+}
+const chiusureInCorso=new Set();
+function chiudiScaduti(){
+  const c=ultimoReset(Date.now());
+  turni.forEach(t=>{
+    if(t.fine||t.inizio>=c) return;
+    t.fine=c; t.chiusuraAuto=true;
+    if(db&&!chiusureInCorso.has(t._id)){
+      chiusureInCorso.add(t._id);
+      db.collection('turni').doc(t._id).update({fine:c,chiusuraAuto:true}).catch(()=>chiusureInCorso.delete(t._id));
+    }
+  });
+}
 const lung = t => (t.fine||Date.now())-t.inizio;
 const colore = c => COLORI[c]||'#888';
 
@@ -679,7 +703,7 @@ function render(){
   chiusi.forEach(t=>{const g=giorno(t.inizio);(gr[g]=gr[g]||[]).push(t);});
   const html=Object.entries(gr).map(([g,ts])=>'<div class="giorno"><h3>'+esc(g)+'</h3>'+ts.map(t=>
     '<div class="riga" style="--casa:'+colore(t.casa)+'"><div><button class="nome" data-id="'+esc(t.medimagoId)+'">'+esc(t.nome+' '+t.cognome)+'</button> <small>'+esc(t.casa)+'</small></div>'+
-    '<div class="orari"><small>'+ora(t.inizio)+' – '+(t.fine?ora(t.fine):'in corso')+'</small></div>'+
+    '<div class="orari"><small>'+ora(t.inizio)+' – '+(t.fine?ora(t.fine):'in corso')+(t.chiusuraAuto?' <span title="Chiuso in automatico alle 4:30">⏰</span>':'')+'</small></div>'+
     '<div class="dur'+(t.fine?'':' on')+'">'+durata(lung(t))+'</div></div>').join('')+'</div>').join('');
   $('giorni').innerHTML=html||'<div class="vuoto">Nessun turno registrato. Inizia il primo con il pulsante qui sopra.</div>';
   if($('dlg').open) dettaglio($('dlg').dataset.id);
@@ -711,7 +735,7 @@ function dettaglio(id){
   } else {
     $('dBaule').innerHTML='<h3>Baule condiviso</h3><span style="color:var(--muto)">Nessun movimento ancora.</span>';
   }
-  $('dStorico').innerHTML=mio.map(t=>'<li><span>'+new Date(t.inizio).toLocaleDateString('it-IT')+' · '+ora(t.inizio)+' – '+(t.fine?ora(t.fine):'in corso')+'</span><span class="dur">'+durata(lung(t))+'</span></li>').join('');
+  $('dStorico').innerHTML=mio.map(t=>'<li><span>'+new Date(t.inizio).toLocaleDateString('it-IT')+' · '+ora(t.inizio)+' – '+(t.fine?ora(t.fine):'in corso')+(t.chiusuraAuto?' ⏰':'')+'</span><span class="dur">'+durata(lung(t))+'</span></li>').join('');
   if(!$('dlg').open) $('dlg').showModal();
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-id]');if(b&&b.closest('#vApp'))dettaglio(b.dataset.id);});
@@ -986,7 +1010,7 @@ $('fCartella').addEventListener('submit',async e=>{
   }catch(err){$('eCartella').textContent='Salvataggio non riuscito. Riprova.';}
 });
 
-setInterval(render,30000);
+setInterval(()=>{chiudiScaduti();render();},30000);
 avvia();
 </script>
 </body>

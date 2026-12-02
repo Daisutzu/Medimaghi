@@ -198,6 +198,12 @@ dialog h2{color:var(--oro-chiaro);font-size:22px}
 @media (prefers-reduced-motion:reduce){.rotolo[open] .perg{animation:none}}
 @media (max-width:560px){.perg{padding:34px 20px 24px;margin:20px 2px 10px}.perg h3{font-size:25px}.pg-tab td:first-child{white-space:normal}.pg-tab{font-size:16px}}
 
+/* Appunti aggiunti dai medimaghi */
+.perg .pg-testo h4{margin:18px 0 4px}
+.perg .pg-testo p{margin:0 0 10px}
+.perg .pg-del{margin-top:6px;color:#8a2f2f}
+.perg .pg-del:hover{text-decoration-thickness:2px}
+
 /* Cartelle cliniche */
 .azioni{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;margin-top:22px}
 .azioni .btn-baule{margin-top:0}
@@ -416,6 +422,23 @@ details.cartella .nuovo{padding:6px 14px 2px}
 <dialog id="dlgAppunti">
   <h2>📜 Appunti</h2>
   <p style="color:var(--muto);font-style:italic;margin:6px 0 4px">Tocca una pergamena per srotolarla.</p>
+  <button class="btn-baule" id="aNuovo" type="button" style="margin:8px 0 4px">➕ Aggiungi un appunto</button>
+  <p class="ok" id="mAppunti" role="status"></p>
+
+  <form id="fAppunto" class="cform hidden" autocomplete="off">
+    <label for="aTitolo">Titolo</label>
+    <input id="aTitolo" required maxlength="120" placeholder="Es. Pozione Wiggenweld">
+    <label for="aSotto">Sottotitolo (facoltativo)</label>
+    <input id="aSotto" maxlength="120" placeholder="Es. Lezione 04 · Formazione di base">
+    <label for="aTesto">Testo dell'appunto</label>
+    <textarea id="aTesto" required maxlength="8000" rows="10" placeholder="Scrivi qui il contenuto dell'appunto"></textarea>
+    <small style="color:var(--muto)">Per andare a capo lascia una riga vuota. Una riga che inizia con <b>##</b> diventa un titoletto, e le righe che iniziano con <b>-</b> diventano un elenco.</small>
+    <button class="btn" type="submit" style="margin-top:14px">Salva appunto</button>
+    <button class="btn chiudi" type="button" id="aAnnulla">Annulla</button>
+    <p class="errore" id="eAppunto" role="alert"></p>
+  </form>
+
+  <div id="aElenco">
 
   <details class="rotolo">
     <summary><span class="ico">📜</span><span><b>Origini della Medimagia</b><small>Lezione 01 · Formazione di base</small></span></summary>
@@ -530,6 +553,12 @@ details.cartella .nuovo{padding:6px 14px 2px}
     </article>
   </details>
 
+  <div id="aNuoviWrap" class="hidden">
+    <h3 style="font-size:16px;color:var(--oro);margin:22px 0 4px">Aggiunti dai medimaghi</h3>
+    <div id="aNuovi"></div>
+  </div>
+  </div>
+
   <button class="btn chiudi" id="aChiudi" type="button">Chiudi</button>
 </dialog>
 
@@ -596,7 +625,7 @@ $('admin').addEventListener('click',async()=>{
   }
 });
 
-let io=null, medimaghi=[], turni=[], baule=[], cartelle=[];
+let io=null, medimaghi=[], turni=[], baule=[], cartelle=[], appunti=[];
 try{io=JSON.parse(LS.get('medimago')||'null')}catch(e){}
 
 const sha = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)))].map(b=>b.toString(16).padStart(2,'0')).join('');
@@ -639,6 +668,7 @@ function ascolta(){
   db.collection('turni').onSnapshot(s=>{turni=s.docs.map(d=>({_id:d.id,...d.data()}));chiudiScaduti();render();});
   db.collection('baule_movimenti').onSnapshot(s=>{baule=s.docs.map(d=>({_id:d.id,...d.data()}));renderBaule();if($('dlg').open)dettaglio($('dlg').dataset.id);});
   db.collection('cartelle').onSnapshot(s=>{cartelle=s.docs.map(d=>({_id:d.id,...d.data()}));renderCartelle();});
+  db.collection('appunti').onSnapshot(s=>{appunti=s.docs.map(d=>({_id:d.id,...d.data()}));renderAppunti();});
 }
 
 // Turni
@@ -926,7 +956,66 @@ function vaiCartelle(p){
   $('cTabLista').setAttribute('aria-selected',p==='lista');
   $('cTabNuova').setAttribute('aria-selected',p==='nuova');
 }
-$('apriAppunti').addEventListener('click',()=>$('dlgAppunti').showModal());
+// ---- Appunti aggiunti dai medimaghi ----
+function formattaTesto(t){
+  // righe vuote = nuovo paragrafo; "## " = titoletto; righe che iniziano con "-" = elenco
+  return t.replace(/\r/g,'').split(/\n{2,}/).map(blocco=>{
+    const righe=blocco.split('\n').filter(r=>r.trim());
+    let out='',elenco=[];
+    const chiudiElenco=()=>{if(elenco.length){out+='<ul class="pg-list">'+elenco.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>';elenco=[];}};
+    let para=[];
+    const chiudiPara=()=>{if(para.length){out+='<p>'+para.map(esc).join('<br>')+'</p>';para=[];}};
+    righe.forEach(r=>{
+      const x=r.trim();
+      if(/^##\s+/.test(x)){chiudiElenco();chiudiPara();out+='<h4>'+esc(x.replace(/^##\s+/,''))+'</h4>';}
+      else if(/^[-•]\s+/.test(x)){chiudiPara();elenco.push(x.replace(/^[-•]\s+/,''));}
+      else{chiudiElenco();para.push(x);}
+    });
+    chiudiElenco();chiudiPara();return out;
+  }).join('');
+}
+function renderAppunti(){
+  const l=[...appunti].sort((a,b)=>b.quando-a.quando);
+  const aperti=new Set([...document.querySelectorAll('#aNuovi details[open]')].map(x=>x.dataset.nid));
+  $('aNuoviWrap').classList.toggle('hidden',!l.length);
+  $('aNuovi').innerHTML=l.map(a=>
+    '<details class="rotolo" data-nid="'+esc(a._id)+'"'+(aperti.has(a._id)?' open':'')+'><summary><span class="ico">📜</span><span><b>'+esc(a.titolo)+'</b><small>'+
+    esc(a.sottotitolo||('Aggiunto da '+a.autore))+'</small></span></summary>'+
+    '<article class="perg"><i class="cn a">✦</i><i class="cn b">✦</i><i class="cn c">✦</i><i class="cn d">✦</i>'+
+    '<div class="pg-head"><span>Appunti ✦ Medimagia</span><span>'+new Date(a.quando).toLocaleDateString('it-IT')+'</span></div>'+
+    (a.sottotitolo?'<p class="pg-sub">'+esc(a.sottotitolo)+'</p>':'')+
+    '<h3>'+esc(a.titolo)+'</h3><div class="pg-orn"><i></i>◆<i></i></div>'+
+    '<div class="pg-testo">'+formattaTesto(a.testo)+'</div>'+
+    '<div class="pg-foot"><span>Aggiunto da '+esc(a.autore)+'</span><span>'+new Date(a.quando).toLocaleDateString('it-IT')+'</span></div>'+
+    (isAdmin?'<button class="link pg-del" type="button" data-delap="'+esc(a._id)+'">Elimina appunto</button>':'')+
+    '</article></details>').join('');
+}
+function apriFormAppunto(si){
+  $('fAppunto').classList.toggle('hidden',!si);
+  $('aElenco').classList.toggle('hidden',si);
+  $('aNuovo').classList.toggle('hidden',si);
+  if(si){$('eAppunto').textContent='';$('mAppunti').textContent='';$('aTitolo').focus();}
+}
+$('aNuovo').addEventListener('click',()=>apriFormAppunto(true));
+$('aAnnulla').addEventListener('click',()=>{$('fAppunto').reset();apriFormAppunto(false);});
+$('fAppunto').addEventListener('submit',async e=>{
+  e.preventDefault(); $('eAppunto').textContent='';
+  if(!db||!io) return;
+  const rec={titolo:$('aTitolo').value.trim(),sottotitolo:$('aSotto').value.trim(),testo:$('aTesto').value.trim(),
+    autore:io.nome+' '+io.cognome,autoreId:io.id,quando:Date.now()};
+  if(!rec.titolo||!rec.testo){$('eAppunto').textContent='Servono almeno il titolo e il testo.';return;}
+  try{
+    await db.collection('appunti').add(rec);
+    $('fAppunto').reset(); apriFormAppunto(false);
+    $('mAppunti').textContent='Appunto «'+rec.titolo+'» aggiunto: lo trovi in fondo, tra quelli aggiunti dai medimaghi.';
+  }catch(err){$('eAppunto').textContent='Salvataggio non riuscito. Riprova.';}
+});
+$('dlgAppunti').addEventListener('click',e=>{
+  const d=e.target.closest('[data-delap]');
+  if(d&&isAdmin&&db&&confirm('Eliminare questo appunto? Non si può annullare.'))
+    db.collection('appunti').doc(d.dataset.delap).delete().catch(()=>alert('Eliminazione non riuscita.'));
+});
+$('apriAppunti').addEventListener('click',()=>{apriFormAppunto(false);$('mAppunti').textContent='';renderAppunti();$('dlgAppunti').showModal();});
 $('aChiudi').addEventListener('click',()=>$('dlgAppunti').close());
 $('dlgAppunti').addEventListener('pointerdown',()=>rettDown.set($('dlgAppunti'),$('dlgAppunti').getBoundingClientRect()),true);
 $('dlgAppunti').addEventListener('click',e=>{if(clicFuori($('dlgAppunti'),e))$('dlgAppunti').close();});

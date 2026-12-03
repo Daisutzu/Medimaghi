@@ -201,6 +201,8 @@ dialog h2{color:var(--oro-chiaro);font-size:22px}
 /* Appunti aggiunti dai medimaghi */
 .perg .pg-testo h4{margin:18px 0 4px}
 .perg .pg-testo p{margin:0 0 10px}
+.perg .pg-edit{margin-top:6px;color:#1d4a3a}
+.perg .pg-mod{margin:6px 0 0;font-size:15px;font-style:italic;color:#6b5a3c}
 .perg .pg-del{margin-top:6px;color:#8a2f2f}
 .perg .pg-del:hover{text-decoration-thickness:2px}
 
@@ -433,7 +435,7 @@ details.cartella .nuovo{padding:6px 14px 2px}
     <label for="aTesto">Testo dell'appunto</label>
     <textarea id="aTesto" required maxlength="8000" rows="10" placeholder="Scrivi qui il contenuto dell'appunto"></textarea>
     <small style="color:var(--muto)">Per andare a capo lascia una riga vuota. Una riga che inizia con <b>##</b> diventa un titoletto, e le righe che iniziano con <b>-</b> diventano un elenco.</small>
-    <button class="btn" type="submit" style="margin-top:14px">Salva appunto</button>
+    <button class="btn" type="submit" id="aSalva" style="margin-top:14px">Salva appunto</button>
     <button class="btn chiudi" type="button" id="aAnnulla">Annulla</button>
     <p class="errore" id="eAppunto" role="alert"></p>
   </form>
@@ -987,8 +989,17 @@ function renderAppunti(){
     '<h3>'+esc(a.titolo)+'</h3><div class="pg-orn"><i></i>◆<i></i></div>'+
     '<div class="pg-testo">'+formattaTesto(a.testo)+'</div>'+
     '<div class="pg-foot"><span>Aggiunto da '+esc(a.autore)+'</span><span>'+new Date(a.quando).toLocaleDateString('it-IT')+'</span></div>'+
-    (isAdmin?'<button class="link pg-del" type="button" data-delap="'+esc(a._id)+'">Elimina appunto</button>':'')+
+    (a.modificatoDa?'<p class="pg-mod">Ultima modifica di '+esc(a.modificatoDa)+' il '+new Date(a.modificatoIl).toLocaleDateString('it-IT')+'</p>':'')+
+    '<button class="link pg-edit" type="button" data-modap="'+esc(a._id)+'">✏️ Modifica appunto</button>'+
+    (isAdmin?' <button class="link pg-del" type="button" data-delap="'+esc(a._id)+'">Elimina appunto</button>':'')+
     '</article></details>').join('');
+}
+let aModificaId=null;
+function iniziaModificaAppunto(id){
+  const a=appunti.find(x=>x._id===id); if(!a) return;
+  aModificaId=id; apriFormAppunto(true);
+  $('aTitolo').value=a.titolo; $('aSotto').value=a.sottotitolo||''; $('aTesto').value=a.testo;
+  $('aSalva').textContent='Salva modifiche'; $('aAnnulla').textContent='Annulla modifica';
 }
 function apriFormAppunto(si){
   $('fAppunto').classList.toggle('hidden',!si);
@@ -997,25 +1008,37 @@ function apriFormAppunto(si){
   if(si){$('eAppunto').textContent='';$('mAppunti').textContent='';$('aTitolo').focus();}
 }
 $('aNuovo').addEventListener('click',()=>apriFormAppunto(true));
-$('aAnnulla').addEventListener('click',()=>{$('fAppunto').reset();apriFormAppunto(false);});
+function chiudiFormAppunto(){aModificaId=null;$('fAppunto').reset();$('aSalva').textContent='Salva appunto';$('aAnnulla').textContent='Annulla';apriFormAppunto(false);}
+$('aAnnulla').addEventListener('click',chiudiFormAppunto);
 $('fAppunto').addEventListener('submit',async e=>{
   e.preventDefault(); $('eAppunto').textContent='';
   if(!db||!io) return;
   const rec={titolo:$('aTitolo').value.trim(),sottotitolo:$('aSotto').value.trim(),testo:$('aTesto').value.trim(),
     autore:io.nome+' '+io.cognome,autoreId:io.id,quando:Date.now()};
   if(!rec.titolo||!rec.testo){$('eAppunto').textContent='Servono almeno il titolo e il testo.';return;}
+  if(aModificaId){
+    try{
+      await db.collection('appunti').doc(aModificaId).update({titolo:rec.titolo,sottotitolo:rec.sottotitolo,testo:rec.testo,
+        modificatoDa:rec.autore,modificatoDaId:io.id,modificatoIl:Date.now()});
+      chiudiFormAppunto();
+      $('mAppunti').textContent='Appunto «'+rec.titolo+'» aggiornato.';
+    }catch(err){$('eAppunto').textContent='Modifica non riuscita. Riprova.';}
+    return;
+  }
   try{
     await db.collection('appunti').add(rec);
-    $('fAppunto').reset(); apriFormAppunto(false);
+    chiudiFormAppunto();
     $('mAppunti').textContent='Appunto «'+rec.titolo+'» aggiunto: lo trovi in fondo, tra quelli aggiunti dai medimaghi.';
   }catch(err){$('eAppunto').textContent='Salvataggio non riuscito. Riprova.';}
 });
 $('dlgAppunti').addEventListener('click',e=>{
+  const m=e.target.closest('[data-modap]');
+  if(m){iniziaModificaAppunto(m.dataset.modap);return;}
   const d=e.target.closest('[data-delap]');
   if(d&&isAdmin&&db&&confirm('Eliminare questo appunto? Non si può annullare.'))
     db.collection('appunti').doc(d.dataset.delap).delete().catch(()=>alert('Eliminazione non riuscita.'));
 });
-$('apriAppunti').addEventListener('click',()=>{apriFormAppunto(false);$('mAppunti').textContent='';renderAppunti();$('dlgAppunti').showModal();});
+$('apriAppunti').addEventListener('click',()=>{chiudiFormAppunto();$('mAppunti').textContent='';renderAppunti();$('dlgAppunti').showModal();});
 $('aChiudi').addEventListener('click',()=>$('dlgAppunti').close());
 $('dlgAppunti').addEventListener('pointerdown',()=>rettDown.set($('dlgAppunti'),$('dlgAppunti').getBoundingClientRect()),true);
 $('dlgAppunti').addEventListener('click',e=>{if(clicFuori($('dlgAppunti'),e))$('dlgAppunti').close();});

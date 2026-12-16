@@ -894,7 +894,7 @@ function renderCartelle(){
     :(q?'Nessuna cartella corrisponde alla ricerca.'
     :'Nessuna cartella da controllare. Le altre sono nell\'Archivio.');
   $('cLista').innerHTML=l.length?l.map(r=>
-    '<details class="cartella" data-cid="'+esc(r._id)+'"'+(aperte.has(r._id)?' open':'')+'><summary><b>'+esc(r.nome+' '+r.cognome)+'</b><small>'+esc(r.casa)+' · '+esc(r.eta)+' anni</small>'+
+    '<details class="cartella" data-cid="'+esc(r._id)+'"'+(aperte.has(r._id)?' open':'')+'><summary><b>'+esc(r.nome+' '+r.cognome)+'</b><small>'+esc(r.casa)+' · '+esc(etaTxt(r.eta))+'</small>'+
     (r.controllo?'<span class="badge">Da controllare</span>':'')+(r.controllatoDa?'<span class="badge fatto">Controllato</span>':'')+
     '<small class="cd">'+new Date(r.quando).toLocaleDateString('it-IT')+' · curante: '+esc(r.curante)+'</small></summary>'+corpoCartella(r)+'</details>'
   ).join(''):'<div class="vuoto">'+vuoto+'</div>';
@@ -919,6 +919,7 @@ function renderArchivio(){
   $('cContaA').textContent=l.length+(l.length===1?' studente':' studenti')+(l.length!==fs.length?' su '+fs.length:'');
 }
 // Pazienti: una scheda per ogni paziente, creata in automatico con i suoi referti (le cartelle) in ordine di data
+const etaTxt=e=>e>0?e+' anni':'età non indicata';
 function renderPazienti(){
   const q=$('cCercaP').value.trim().toLowerCase(), g={};
   cartelle.forEach(r=>{const k=idDa(r.nome,r.cognome);(g[k]=g[k]||[]).push(r);});
@@ -930,7 +931,7 @@ function renderPazienti(){
   const aperte=new Set([...document.querySelectorAll('#cListaP details[open]')].map(x=>x.dataset.pid));
   $('cListaP').innerHTML=l.length?l.map(p=>{
     const dc=p.rs.some(r=>r.controllo);
-    return '<details class="cartella" data-pid="'+esc(p.k)+'"'+(aperte.has(p.k)?' open':'')+'><summary><b>'+esc(p.u.nome+' '+p.u.cognome)+'</b><small>'+esc(p.u.casa)+' · '+esc(p.u.eta)+' anni</small>'+
+    return '<details class="cartella" data-pid="'+esc(p.k)+'"'+(aperte.has(p.k)?' open':'')+'><summary><b>'+esc(p.u.nome+' '+p.u.cognome)+'</b><small>'+esc(p.u.casa)+' · '+esc(etaTxt(p.u.eta))+'</small>'+
       '<span class="badge">'+p.rs.length+(p.rs.length===1?' referto':' referti')+'</span>'+(dc?'<span class="badge">Da controllare</span>':'')+
       '<small class="cd">Ultimo referto: '+new Date(p.u.quando).toLocaleDateString('it-IT')+' · curante: '+esc(p.u.curante)+'</small></summary>'+
       '<div class="nuovo"><button class="btn-ok" type="button" data-nuovo="'+esc(p.k)+'">➕ Nuovo referto per '+esc(p.u.nome)+'</button></div>'+

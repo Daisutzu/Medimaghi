@@ -375,7 +375,12 @@ details.cartella .nuovo{padding:6px 14px 2px}
   </div>
 
   <div id="cPanePazienti" class="hidden">
-    <div class="filtri"><input id="cCercaP" type="search" placeholder="Cerca un paziente" aria-label="Cerca un paziente"></div>
+    <div class="filtri"><input id="cCercaP" type="search" placeholder="Cerca un paziente" aria-label="Cerca un paziente">
+      <select id="cOrdineP" aria-label="Ordina i pazienti">
+        <option value="az">Ordina: A-Z</option>
+        <option value="nuovi">Ordina: ultimo referto più recente</option>
+        <option value="vecchi">Ordina: ultimo referto più vecchio</option>
+      </select></div>
     <small id="cContaP" style="color:var(--muto)"></small>
     <div id="cListaP"></div>
   </div>
@@ -912,8 +917,9 @@ function renderArchivio(){
 function renderPazienti(){
   const q=$('cCercaP').value.trim().toLowerCase(), g={};
   cartelle.forEach(r=>{const k=idDa(r.nome,r.cognome);(g[k]=g[k]||[]).push(r);});
+  const ord=$('cOrdineP').value;
   const ps=Object.entries(g).map(([k,rs])=>{rs.sort((a,b)=>b.quando-a.quando);return {k,rs,u:rs[0]};})
-    .sort((a,b)=>(a.u.nome+' '+a.u.cognome).localeCompare(b.u.nome+' '+b.u.cognome,'it',{sensitivity:'base'}));
+    .sort((a,b)=>ord==='nuovi'?b.u.quando-a.u.quando:ord==='vecchi'?a.u.quando-b.u.quando:(a.u.nome+' '+a.u.cognome).localeCompare(b.u.nome+' '+b.u.cognome,'it',{sensitivity:'base'}));
   $('dlPazienti').innerHTML=ps.map(p=>'<option value="'+esc(p.u.nome+' '+p.u.cognome)+'"></option>').join('');
   const l=ps.filter(p=>!q||(p.u.nome+' '+p.u.cognome).toLowerCase().includes(q));
   const aperte=new Set([...document.querySelectorAll('#cListaP details[open]')].map(x=>x.dataset.pid));
@@ -1050,6 +1056,7 @@ $('cTabPazienti').addEventListener('click',()=>{esciModifica();$('mCartelle').te
 $('cTabArchivio').addEventListener('click',()=>{esciModifica();$('mCartelle').textContent='';vaiCartelle('archivio');});
 $('cCercaA').addEventListener('input',renderArchivio);
 $('cCercaP').addEventListener('input',renderPazienti);
+$('cOrdineP').addEventListener('change',renderPazienti);
 $('cEsistente').addEventListener('input',()=>{
   const v=$('cEsistente').value.trim().toLowerCase(); if(!v) return;
   const r=[...cartelle].sort((a,b)=>b.quando-a.quando).find(x=>(x.nome+' '+x.cognome).toLowerCase()===v);

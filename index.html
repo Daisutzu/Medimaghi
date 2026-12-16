@@ -792,7 +792,7 @@ $('dElimina').addEventListener('click',async()=>{
     if(io&&io.id===id){LS.del('medimago');io=null;avvia();}
   }catch(err){ alert('Eliminazione non riuscita. Controlla di aver fatto l\'accesso come amministratore.'); }
 });
-$('dlg').addEventListener('click',e=>{if(e.target===$('dlg'))$('dlg').close();});
+$('dlg').addEventListener('click',e=>{if(clicFuori($('dlg'),e))$('dlg').close();});
 
 // ---- Baule condiviso ----
 const chiave=(c,o)=>c+'|'+o.trim().toLowerCase().replace(/\s+/g,' ');
@@ -829,13 +829,18 @@ $('apriBaule').addEventListener('click',()=>{renderBaule();$('eBaule').textConte
 $('bChiudi').addEventListener('click',()=>$('dlgBaule').close());
 // clic fuori dal riquadro = chiudi. Si usa la posizione del riquadro al momento della pressione: se il clic cambia il contenuto
 // (es. cambio scheda) il riquadro si rimpicciolisce e il clic non deve essere scambiato per un clic fuori. I clic da tastiera non chiudono.
-const rettDown=new WeakMap();
+const rettDown=new WeakMap(), downFuori=new WeakMap();
+// Chiude solo se sia la pressione sia il rilascio sono fuori dal riquadro: trascinare dal di dentro verso il fuori non chiude.
 function clicFuori(d,e){
   if(!e.detail) return false;
   const r=rettDown.get(d)||d.getBoundingClientRect();
-  return e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom;
+  const fuori=(x,y)=>x<r.left||x>r.right||y<r.top||y>r.bottom;
+  return fuori(e.clientX,e.clientY) && downFuori.get(d)===true;
 }
-['dlgBaule','dlgCartelle'].forEach(id=>$(id).addEventListener('pointerdown',()=>rettDown.set($(id),$(id).getBoundingClientRect()),true));
+['dlg','dlgBaule','dlgCartelle','dlgAppunti'].forEach(id=>$(id).addEventListener('pointerdown',e=>{
+  const d=$(id), r=d.getBoundingClientRect(); rettDown.set(d,r);
+  downFuori.set(d,e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom);
+},true));
 $('dlgBaule').addEventListener('click',e=>{
   if(clicFuori($('dlgBaule'),e)) return $('dlgBaule').close();
   const v=e.target.closest('.voce');
@@ -1046,7 +1051,6 @@ $('dlgAppunti').addEventListener('click',e=>{
 });
 $('apriAppunti').addEventListener('click',()=>{chiudiFormAppunto();$('mAppunti').textContent='';renderAppunti();$('dlgAppunti').showModal();});
 $('aChiudi').addEventListener('click',()=>$('dlgAppunti').close());
-$('dlgAppunti').addEventListener('pointerdown',()=>rettDown.set($('dlgAppunti'),$('dlgAppunti').getBoundingClientRect()),true);
 $('dlgAppunti').addEventListener('click',e=>{if(clicFuori($('dlgAppunti'),e))$('dlgAppunti').close();});
 $('apriCartelle').addEventListener('click',()=>{esciModifica();$('mCartelle').textContent='';renderCartelle();vaiCartelle('lista');$('dlgCartelle').showModal();});
 $('cChiudi').addEventListener('click',()=>$('dlgCartelle').close());

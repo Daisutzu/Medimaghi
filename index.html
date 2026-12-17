@@ -287,6 +287,7 @@ details.cartella .nuovo{padding:6px 14px 2px}
         <button class="btn-baule" id="apriBaule" type="button">🧪 Baule condiviso</button>
         <button class="btn-baule" id="apriCartelle" type="button">📋 Cartelle cliniche</button>
         <button class="btn-baule" id="apriAppunti" type="button">📜 Appunti</button>
+        <button class="btn-baule" id="apriAtt" type="button">👁️ Studenti attenzionati</button>
       </div>
     </div>
 
@@ -569,6 +570,36 @@ details.cartella .nuovo{padding:6px 14px 2px}
   <button class="btn chiudi" id="aChiudi" type="button">Chiudi</button>
 </dialog>
 
+<dialog id="dlgAtt">
+  <h2>👁️ Studenti attenzionati</h2>
+  <p style="color:var(--muto);font-style:italic;margin:6px 0 4px">Studenti da tenere d'occhio: il motivo e gli sviluppi della vicenda.</p>
+  <button class="btn-baule" id="tNuovo" type="button" style="margin:8px 0 4px">➕ Segnala uno studente</button>
+  <p class="ok" id="mAtt" role="status"></p>
+
+  <form id="fAtt" class="cform hidden" autocomplete="off">
+    <label for="tNome">Nome</label>
+    <input id="tNome" required maxlength="60">
+    <label for="tCognome">Cognome</label>
+    <input id="tCognome" required maxlength="60">
+    <label for="tCasa">Casa</label>
+    <select id="tCasa" required>
+      <option value="" disabled selected>Scegli la casa</option>
+      <option>Grifondoro</option><option>Serpeverde</option><option>Corvonero</option><option>Tassorosso</option><option>Nessuna</option>
+    </select>
+    <label for="tMotivo">Perché lo studente è stato attenzionato?</label>
+    <textarea id="tMotivo" required maxlength="3000"></textarea>
+    <label for="tSviluppi">Ulteriori sviluppi della vicenda</label>
+    <textarea id="tSviluppi" maxlength="3000" rows="6" placeholder="Spazio per aggiornamenti: puoi lasciarlo vuoto e compilarlo più avanti"></textarea>
+    <button class="btn" type="submit" id="tSalva">Salva</button>
+    <button class="btn chiudi" type="button" id="tAnnulla">Annulla</button>
+    <p class="errore" id="eAtt" role="alert"></p>
+  </form>
+
+  <div id="tElenco"></div>
+
+  <button class="btn chiudi" id="tChiudi" type="button">Chiudi</button>
+</dialog>
+
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -632,7 +663,7 @@ $('admin').addEventListener('click',async()=>{
   }
 });
 
-let io=null, medimaghi=[], turni=[], baule=[], cartelle=[], appunti=[];
+let io=null, medimaghi=[], turni=[], baule=[], cartelle=[], appunti=[], attenz=[];
 try{io=JSON.parse(LS.get('medimago')||'null')}catch(e){}
 
 const sha = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)))].map(b=>b.toString(16).padStart(2,'0')).join('');
@@ -676,6 +707,7 @@ function ascolta(){
   db.collection('baule_movimenti').onSnapshot(s=>{baule=s.docs.map(d=>({_id:d.id,...d.data()}));renderBaule();if($('dlg').open)dettaglio($('dlg').dataset.id);});
   db.collection('cartelle').onSnapshot(s=>{cartelle=s.docs.map(d=>({_id:d.id,...d.data()}));renderCartelle();});
   db.collection('appunti').onSnapshot(s=>{appunti=s.docs.map(d=>({_id:d.id,...d.data()}));renderAppunti();});
+  db.collection('attenzionati').onSnapshot(s=>{attenz=s.docs.map(d=>({_id:d.id,...d.data()}));renderAtt();});
 }
 
 // Turni
@@ -837,7 +869,7 @@ function clicFuori(d,e){
   const fuori=(x,y)=>x<r.left||x>r.right||y<r.top||y>r.bottom;
   return fuori(e.clientX,e.clientY) && downFuori.get(d)===true;
 }
-['dlg','dlgBaule','dlgCartelle','dlgAppunti'].forEach(id=>$(id).addEventListener('pointerdown',e=>{
+['dlg','dlgBaule','dlgCartelle','dlgAppunti','dlgAtt'].forEach(id=>$(id).addEventListener('pointerdown',e=>{
   const d=$(id), r=d.getBoundingClientRect(); rettDown.set(d,r);
   downFuori.set(d,e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom);
 },true));
@@ -1053,6 +1085,62 @@ $('dlgAppunti').addEventListener('click',e=>{
 $('apriAppunti').addEventListener('click',()=>{chiudiFormAppunto();$('mAppunti').textContent='';renderAppunti();$('dlgAppunti').showModal();});
 $('aChiudi').addEventListener('click',()=>$('dlgAppunti').close());
 $('dlgAppunti').addEventListener('click',e=>{if(clicFuori($('dlgAppunti'),e))$('dlgAppunti').close();});
+// ---- Studenti attenzionati ----
+let tModificaId=null;
+function renderAtt(){
+  const l=[...attenz].sort((a,b)=>(b.modificatoIl||b.quando)-(a.modificatoIl||a.quando));
+  const aperte=new Set([...document.querySelectorAll('#tElenco details[open]')].map(x=>x.dataset.tid));
+  $('tElenco').innerHTML=l.length?l.map(r=>
+    '<details class="cartella" data-tid="'+esc(r._id)+'"'+(aperte.has(r._id)?' open':'')+'><summary>👁️ <b>'+esc(r.nome+' '+r.cognome)+'</b><small>'+esc(r.casa)+'</small>'+
+    '<small class="cd">Segnalato il '+new Date(r.quando).toLocaleDateString('it-IT')+' da '+esc(r.autore)+'</small></summary>'+
+    campoC('Motivo dell\'attenzione',r.motivo)+
+    '<div class="cp"><h5>Ulteriori sviluppi</h5>'+(r.sviluppi?'<p>'+esc(r.sviluppi)+'</p>':'<p style="color:var(--muto);font-style:italic">Nessuno sviluppo ancora.</p>')+'</div>'+
+    '<div class="cp">'+(r.modificatoDa?'<small style="color:var(--muto)">Ultima modifica il '+dataOra(r.modificatoIl)+' da '+esc(r.modificatoDa)+'</small><br>':'')+
+    '<button class="link" type="button" data-modt="'+esc(r._id)+'">✏️ Aggiorna / modifica</button>'+
+    (isAdmin?' <button class="link" type="button" data-delt="'+esc(r._id)+'">Elimina</button>':'')+'</div></details>'
+  ).join(''):'<div class="vuoto">Nessuno studente attenzionato al momento.</div>';
+}
+function apriFormAtt(si){
+  $('fAtt').classList.toggle('hidden',!si);
+  $('tElenco').classList.toggle('hidden',si);
+  $('tNuovo').classList.toggle('hidden',si);
+  if(si){$('eAtt').textContent='';$('mAtt').textContent='';$('tNome').focus();}
+}
+function chiudiFormAtt(){tModificaId=null;$('fAtt').reset();$('tSalva').textContent='Salva';$('tAnnulla').textContent='Annulla';apriFormAtt(false);}
+$('tNuovo').addEventListener('click',()=>apriFormAtt(true));
+$('tAnnulla').addEventListener('click',chiudiFormAtt);
+$('fAtt').addEventListener('submit',async e=>{
+  e.preventDefault(); $('eAtt').textContent='';
+  if(!db||!io) return;
+  const c={nome:$('tNome').value.trim(),cognome:$('tCognome').value.trim(),casa:$('tCasa').value,
+    motivo:$('tMotivo').value.trim(),sviluppi:$('tSviluppi').value.trim()};
+  if(!c.nome||!c.cognome||!c.motivo){$('eAtt').textContent='Servono nome, cognome e il motivo.';return;}
+  const chi=io.nome+' '+io.cognome;
+  try{
+    if(tModificaId){
+      await db.collection('attenzionati').doc(tModificaId).update({...c,modificatoDa:chi,modificatoDaId:io.id,modificatoIl:Date.now()});
+      chiudiFormAtt(); $('mAtt').textContent='Scheda di '+c.nome+' '+c.cognome+' aggiornata.';
+    }else{
+      await db.collection('attenzionati').add({...c,autore:chi,autoreId:io.id,quando:Date.now()});
+      chiudiFormAtt(); $('mAtt').textContent=c.nome+' '+c.cognome+' è stato aggiunto agli studenti attenzionati.';
+    }
+  }catch(err){$('eAtt').textContent='Salvataggio non riuscito. Riprova.';}
+});
+$('dlgAtt').addEventListener('click',e=>{
+  const m=e.target.closest('[data-modt]');
+  if(m){
+    const r=attenz.find(x=>x._id===m.dataset.modt); if(!r) return;
+    tModificaId=r._id; apriFormAtt(true);
+    $('tNome').value=r.nome;$('tCognome').value=r.cognome;$('tCasa').value=r.casa;$('tMotivo').value=r.motivo;$('tSviluppi').value=r.sviluppi||'';
+    $('tSalva').textContent='Salva modifiche';$('tAnnulla').textContent='Annulla modifica';$('tSviluppi').focus();return;
+  }
+  const d=e.target.closest('[data-delt]');
+  if(d&&isAdmin&&db&&confirm('Eliminare questa scheda? Non si può annullare.'))
+    db.collection('attenzionati').doc(d.dataset.delt).delete().catch(()=>alert('Eliminazione non riuscita.'));
+  if(clicFuori($('dlgAtt'),e))$('dlgAtt').close();
+});
+$('apriAtt').addEventListener('click',()=>{chiudiFormAtt();$('mAtt').textContent='';renderAtt();$('dlgAtt').showModal();});
+$('tChiudi').addEventListener('click',()=>$('dlgAtt').close());
 $('apriCartelle').addEventListener('click',()=>{esciModifica();$('mCartelle').textContent='';renderCartelle();vaiCartelle('lista');$('dlgCartelle').showModal();});
 $('cChiudi').addEventListener('click',()=>$('dlgCartelle').close());
 $('cTabLista').addEventListener('click',()=>{esciModifica();vaiCartelle('lista');});
